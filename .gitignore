@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Bun
+.bun/
+
+# Build / typecheck output
+dist/
+*.tsbuildinfo
+
+# Local caches produced at runtime (secret store, cost scan cache)
+.cache/
+
+# OS / editor
+.DS_Store
+*.log

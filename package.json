@@ -1,0 +1,20 @@
+{
+  "name": "codexbar",
+  "version": "0.1.0",
+  "description": "CodexBar CLI — cross-platform usage/pace/cost CLI on Bun (Swift port).",
+  "type": "module",
+  "bin": {
+    "codexbar": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/bun": "^1.2.0"
+  },
+  "dependencies": {
+    "keytar": "7.9.0"
+  }
+}

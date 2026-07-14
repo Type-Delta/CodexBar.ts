@@ -1,0 +1,4 @@
+{"type":"session_meta","timestamp":"2025-07-10T09:00:00.000Z","payload":{"session_id":"sess_abc","cwd":"/home/user/proj-x"}}
+{"type":"turn_context","timestamp":"2025-07-10T09:00:01.000Z","payload":{"model":"gpt-5"}}
+{"type":"event_msg","timestamp":"2025-07-10T09:00:05.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":200,"output_tokens":300}}}}
+{"type":"event_msg","timestamp":"2025-07-10T09:01:05.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":500,"cached_input_tokens":100,"output_tokens":150}}}}

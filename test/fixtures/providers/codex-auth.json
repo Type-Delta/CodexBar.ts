@@ -1,0 +1,10 @@
+{
+  "OPENAI_API_KEY": null,
+  "tokens": {
+    "id_token": "eyJ-id-token",
+    "access_token": "codex-fixture-access-token",
+    "refresh_token": "codex-fixture-refresh-token",
+    "account_id": "account-fixture-123"
+  },
+  "last_refresh": "2026-07-01T00:00:00Z"
+}
