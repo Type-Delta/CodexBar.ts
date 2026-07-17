@@ -14,3 +14,4 @@ dist/
 # OS / editor
 .DS_Store
 *.log
+*.tgz

@@ -1,4 +1,4 @@
-# codexbar (TypeScript / Bun port)
+# CodexBar.ts (TypeScript / Bun port)
 
 A cross-platform port of the **CodexBar CLI** from Swift to TypeScript, running on the
 [Bun](https://bun.sh) runtime. It mirrors the original CLI's command/flag surface, its text and

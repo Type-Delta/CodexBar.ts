@@ -4,9 +4,12 @@
   "description": "CodexBar CLI — cross-platform usage/pace/cost CLI on Bun (Swift port).",
   "type": "module",
   "bin": {
-    "codexbar": "./src/cli.ts"
+    "codexbar": "./dist/index.js"
   },
+  "files": ["dist"],
   "scripts": {
+    "build": "bun build src/cli.ts --target=bun --outfile dist/index.js --external keytar",
+    "prepack": "bun run build",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
