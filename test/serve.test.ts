@@ -5,15 +5,19 @@
 // (→ empty array, zero network/disk) or by an injected mock, so no test touches the network.
 
 import { afterEach, expect, test } from "bun:test";
-import { connect } from "node:net";
-import type { Server } from "bun";
+import { connect, createServer } from "node:net";
 import { defaultOutputPrefs, ExitCode } from "../src/cli/io.ts";
 import { command as serveCommand } from "../src/commands/serve.ts";
 import type { CodexBarConfig } from "../src/config/schema.ts";
 import type { ProviderPayload } from "../src/core/payloads.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import { runUsageQuery } from "../src/providers/query.ts";
-import { isAllowedLoopbackHost, startServer, type ServeServerOptions } from "../src/serve/server.ts";
+import {
+  isAllowedLoopbackHost,
+  startServer,
+  type ServeHandle,
+  type ServeServerOptions,
+} from "../src/serve/server.ts";
 
 const EMPTY_CONFIG: CodexBarConfig = { version: 1, providers: [] };
 const EMPTY_REGISTRY = new ProviderRegistry([]);
@@ -34,17 +38,17 @@ function mockPayload(provider: string): ProviderPayload {
   };
 }
 
-let server: Server<undefined> | null = null;
+let server: ServeHandle | null = null;
 
-afterEach(() => {
+afterEach(async () => {
   if (server != null) {
-    server.stop(true);
+    await server.stop(true);
     server = null;
   }
 });
 
-function start(overrides: Partial<ServeServerOptions> = {}): Server<undefined> {
-  server = startServer({
+async function start(overrides: Partial<ServeServerOptions> = {}): Promise<ServeHandle> {
+  server = await startServer({
     port: 0,
     refreshIntervalSeconds: 60,
     requestTimeoutSeconds: 30,
@@ -85,7 +89,7 @@ function rawGet(port: number, path: string, host: string): Promise<{ status: num
 // ----- /health -----
 
 test("GET /health returns {status:'ok', version}", async () => {
-  start();
+  await start();
   const res = await fetch(`${base()}/health`);
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toContain("application/json");
@@ -95,7 +99,7 @@ test("GET /health returns {status:'ok', version}", async () => {
 // ----- /usage returns JSON deterministically without network -----
 
 test("GET /usage returns an empty JSON array when no providers resolve (no network)", async () => {
-  start();
+  await start();
   const res = await fetch(`${base()}/usage`);
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toContain("application/json");
@@ -106,7 +110,7 @@ test("GET /usage returns an empty JSON array when no providers resolve (no netwo
 
 test("GET /usage serializes ProviderPayload rows produced by the query layer", async () => {
   const payload = mockPayload("mock");
-  start({ runUsage: async () => ({ payloads: [payload], exitCode: ExitCode.success }) });
+  await start({ runUsage: async () => ({ payloads: [payload], exitCode: ExitCode.success }) });
   const res = await fetch(`${base()}/usage?provider=mock`);
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual([payload]);
@@ -126,7 +130,7 @@ test("GET /cost serializes CostPayload rows from the cost query layer", async ()
     daily: [],
     totals: null,
   };
-  start({ runCost: async () => [costRow] });
+  await start({ runCost: async () => [costRow] });
   const res = await fetch(`${base()}/cost`);
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual([costRow]);
@@ -135,13 +139,13 @@ test("GET /cost serializes CostPayload rows from the cost query layer", async ()
 // ----- Host-header loopback enforcement -----
 
 test("non-loopback Host header is rejected with 403", async () => {
-  start();
+  await start();
   const { status } = await rawGet(server!.port ?? 0, "/health", "evil.example.com");
   expect(status).toBe(403);
 });
 
 test("loopback Host header is accepted (200)", async () => {
-  start();
+  await start();
   const { status } = await rawGet(server!.port ?? 0, "/health", `127.0.0.1:${server!.port}`);
   expect(status).toBe(200);
 });
@@ -161,13 +165,13 @@ test("isAllowedLoopbackHost accepts loopback names and rejects others", () => {
 // ----- routing edge cases -----
 
 test("unknown route returns 404", async () => {
-  start();
+  await start();
   const res = await fetch(`${base()}/nope`);
   expect(res.status).toBe(404);
 });
 
 test("non-GET method returns 405", async () => {
-  start();
+  await start();
   const res = await fetch(`${base()}/usage`, { method: "POST" });
   expect(res.status).toBe(405);
 });
@@ -176,7 +180,7 @@ test("non-GET method returns 405", async () => {
 
 test("responses are cached within the refresh interval", async () => {
   let calls = 0;
-  start({
+  await start({
     refreshIntervalSeconds: 60,
     runUsage: async () => {
       calls += 1;
@@ -191,7 +195,7 @@ test("responses are cached within the refresh interval", async () => {
 
 test("refresh-interval 0 disables caching", async () => {
   let calls = 0;
-  start({
+  await start({
     refreshIntervalSeconds: 0,
     runUsage: async () => {
       calls += 1;
@@ -206,7 +210,7 @@ test("refresh-interval 0 disables caching", async () => {
 // ----- request timeout -----
 
 test("request exceeding --request-timeout returns 504", async () => {
-  start({
+  await start({
     requestTimeoutSeconds: 0.1, // 100ms deadline
     refreshIntervalSeconds: 0,
     runUsage: async () => {
@@ -249,9 +253,15 @@ test("serve command reports a parse failure on unknown flags", async () => {
 
 test("serve command starts a server and shuts down gracefully on SIGINT", async () => {
   // Reserve a free ephemeral port, then hand it to the command (which forbids port 0).
-  const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
-  const freePort = probe.port ?? 8231;
-  probe.stop(true);
+  const freePort = await new Promise<number>((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = typeof address === "object" && address != null ? address.port : 8231;
+      probe.close(() => resolve(port));
+    });
+  });
 
   // Temporarily detach any pre-existing SIGINT listeners so our synthetic emit only hits the
   // command's own handler and cannot disturb the test runner; restore them afterward.

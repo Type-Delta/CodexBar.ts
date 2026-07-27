@@ -7,7 +7,7 @@
 import { parseArgs } from "node:util";
 import { ExitCode, type OutputPrefs } from "../cli/io.ts";
 import type { CommandModule } from "../core/contracts.ts";
-import { startServer } from "../serve/server.ts";
+import { startServer, type ServeHandle } from "../serve/server.ts";
 
 /** Parse a strict, non-negative integer port in 1..65535; `undefined` → default; invalid → null. */
 function decodePort(raw: string | undefined): number | null {
@@ -69,9 +69,9 @@ export const command: CommandModule = {
       return ExitCode.failure;
     }
 
-    let server: import("bun").Server<undefined>;
+    let server: ServeHandle;
     try {
-      server = startServer({
+      server = await startServer({
         port,
         refreshIntervalSeconds: refreshInterval,
         requestTimeoutSeconds: requestTimeout,
@@ -83,13 +83,17 @@ export const command: CommandModule = {
 
     process.stderr.write(`CodexBar server listening on http://127.0.0.1:${server.port}\n`);
 
-    // Block until a termination signal arrives, then stop the server gracefully.
+    // Block until a termination signal arrives, then stop the server. Active connections are closed
+    // forcefully: under Node an open listener/socket keeps the process alive, so a purely graceful
+    // close would leave Ctrl-C hanging on any idle keep-alive client.
     await new Promise<void>((resolve) => {
       const shutdown = (): void => {
         process.removeListener("SIGINT", shutdown);
         process.removeListener("SIGTERM", shutdown);
-        void server.stop();
-        resolve();
+        void server.stop(true).then(
+          () => resolve(),
+          () => resolve(),
+        );
       };
       process.once("SIGINT", shutdown);
       process.once("SIGTERM", shutdown);

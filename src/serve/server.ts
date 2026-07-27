@@ -1,4 +1,4 @@
-// Local HTTP server (`codexbar serve`) — Bun.serve app exposing `/health`, `/usage`, `/cost`.
+// Local HTTP server (`codexbar serve`) — a `node:http` app exposing `/health`, `/usage`, `/cost`.
 //
 // Ported from `CLIServeCommand.swift` + `CLILocalHTTPServer.swift`, simplified per PORT_PLAN §6-SliceF.
 // Owned by Slice F. Consumes `runUsageQuery` (Slice C) and `runCostQuery` (Slice D) plus the frozen
@@ -24,9 +24,8 @@
 //     response is served for up to max(10×interval, 5min).
 //   • `--request-timeout` (seconds; 0 = infinite) bounds each request via Promise.race → 504.
 
-import type { Server } from "bun";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import pkg from "../../package.json" with { type: "json" };
 import type { CodexBarConfig } from "../config/schema.ts";
 import { loadConfig } from "../config/store.ts";
 import type { ProviderSelection } from "../core/contracts.ts";
@@ -90,14 +89,10 @@ const TIMEOUT_RESULT: HttpResult = {
 
 // ----- package version (resolved once at startup, mirroring the Swift note) -----
 
+/** Version from package.json — inlined by the bundler, so it needs no runtime file lookup. */
 function resolvePackageVersion(): string {
-  try {
-    const pkgPath = join(import.meta.dir, "..", "..", "package.json");
-    const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: unknown };
-    return typeof parsed.version === "string" ? parsed.version : "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
+  const version = (pkg as { version?: unknown }).version;
+  return typeof version === "string" ? version : "0.0.0";
 }
 
 // ----- loopback Host-header validation (ported from CLILocalHTTPRequest.isAllowedLoopbackHost) -----
@@ -383,11 +378,57 @@ async function handleRequest(request: Request, runtime: ServeRuntime): Promise<R
   return jsonResponse(result.status, result.body);
 }
 
+// ----- node:http <-> fetch adapter -----
+
 /**
- * Start the loopback HTTP server. Returns the Bun {@link Server}; the caller owns its lifecycle
- * (`server.stop()`), and `server.port` reflects the bound port (useful with `port: 0`).
+ * Build a Web `Request` from a Node request.
+ *
+ * The URL is always rebuilt origin-form against a fixed loopback base, so an absolute-form request
+ * target (`GET http://evil.example.com/health`, which a proxy may emit) can never re-point routing
+ * at another origin — it degrades to an unknown path (404). The raw `Host` header is preserved
+ * verbatim, including Node's `", "` join of duplicates, so {@link isAllowedLoopbackHost} still sees
+ * exactly what the client sent.
+ *
+ * Throws on a malformed target/header set; callers map that to 400.
  */
-export function startServer(options: ServeServerOptions): Server<undefined> {
+function toWebRequest(req: IncomingMessage): Request {
+  const target = req.url ?? "/";
+  const url = new URL(target.startsWith("/") ? target : `/${target}`, "http://127.0.0.1");
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value == null) continue;
+    headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+  }
+  return new Request(url.href, { method: req.method ?? "GET", headers });
+}
+
+/** Pipe a Web `Response` out through a Node `ServerResponse`. Bodies here are small JSON strings. */
+async function writeWebResponse(res: ServerResponse, response: Response): Promise<void> {
+  const body = await response.text();
+  const headers: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    headers[name] = value;
+  });
+  res.writeHead(response.status, headers);
+  res.end(body);
+}
+
+/**
+ * The subset of the server lifecycle this CLI uses. Mirrors the shape previously provided by Bun's
+ * `Server`, so `serve` and the tests are unchanged apart from awaiting {@link startServer}.
+ */
+export interface ServeHandle {
+  /** The bound port — the real ephemeral port when `port: 0` was requested. */
+  readonly port: number;
+  /** Stop listening. `closeActiveConnections` force-destroys in-flight sockets. */
+  stop(closeActiveConnections?: boolean): Promise<void>;
+}
+
+/**
+ * Start the loopback HTTP server. Resolves once bound (rejecting on e.g. `EADDRINUSE`); the caller
+ * owns the returned handle's lifecycle (`stop()`), and `port` reflects the bound port.
+ */
+export function startServer(options: ServeServerOptions): Promise<ServeHandle> {
   const runtime: ServeRuntime = {
     hostname: options.hostname ?? "127.0.0.1",
     refreshIntervalSeconds: options.refreshIntervalSeconds,
@@ -406,9 +447,48 @@ export function startServer(options: ServeServerOptions): Server<undefined> {
     cache: new ResponseCache(),
   };
 
-  return Bun.serve({
-    hostname: runtime.hostname,
-    port: options.port,
-    fetch: (request) => handleRequest(request, runtime),
+  const httpServer = createServer((req, res) => {
+    req.resume(); // Every route is a bodiless GET; drain so keep-alive sockets stay usable.
+    void (async () => {
+      let response: Response;
+      try {
+        const request = toWebRequest(req);
+        try {
+          response = await handleRequest(request, runtime);
+        } catch (err) {
+          response = jsonResponse(500, JSON.stringify({ error: errorMessage(err) }));
+        }
+      } catch {
+        response = jsonResponse(400, JSON.stringify({ error: "invalid request" }));
+      }
+      try {
+        await writeWebResponse(res, response);
+      } catch {
+        res.destroy(); // Client vanished mid-write; nothing left to report.
+      }
+    })();
+  });
+
+  return new Promise<ServeHandle>((resolve, reject) => {
+    const onError = (err: Error): void => {
+      httpServer.removeListener("listening", onListening);
+      reject(err);
+    };
+    const onListening = (): void => {
+      httpServer.removeListener("error", onError);
+      const address = httpServer.address();
+      resolve({
+        port: typeof address === "object" && address != null ? address.port : options.port,
+        stop: (closeActiveConnections = false) =>
+          new Promise<void>((done) => {
+            if (closeActiveConnections) httpServer.closeAllConnections();
+            else httpServer.closeIdleConnections();
+            httpServer.close(() => done());
+          }),
+      });
+    };
+    httpServer.once("error", onError);
+    httpServer.once("listening", onListening);
+    httpServer.listen(options.port, runtime.hostname);
   });
 }

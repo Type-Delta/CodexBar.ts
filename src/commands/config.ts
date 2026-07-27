@@ -4,6 +4,7 @@
 // Parses its own flags via node:util parseArgs. Owned by Slice E.
 
 import { existsSync, readFileSync } from "node:fs";
+import { text as readStdinText } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 import { ExitCode, type OutputPrefs } from "../cli/io.ts";
 import { stringifyJSON } from "../cli/json.ts";
@@ -237,7 +238,7 @@ async function runSetAPIKey(values: Values, useJson: boolean, pretty: boolean, p
   let rawKey: string | undefined = apiKeyOption;
   if (readFromStdin) {
     try {
-      rawKey = await Bun.stdin.text();
+      rawKey = await readStdinText(process.stdin);
     } catch (err) {
       process.stderr.write(`Error reading stdin: ${(err as Error).message}\n`);
       return ExitCode.failure;

@@ -34,7 +34,10 @@ interface DiagnosticExport {
   timestamp: string;
   platform: string;
   arch: string;
+  /** Bun version when running under Bun, else "unknown" — the shipped CLI runs on Node. */
   bunVersion: string;
+  /** Node version (`vX.Y.Z`), or "unknown" outside Node. */
+  nodeVersion: string;
   configPath: string;
   configExists: boolean;
   configVersion: number;
@@ -138,6 +141,7 @@ export const command: CommandModule = {
       platform: platform(),
       arch: arch(),
       bunVersion: typeof Bun !== "undefined" ? Bun.version : "unknown",
+      nodeVersion: process.versions.node != null ? `v${process.versions.node}` : "unknown",
       configPath,
       configExists,
       configVersion: config?.version ?? CONFIG_CURRENT_VERSION,

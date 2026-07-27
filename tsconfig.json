@@ -6,7 +6,7 @@
     "target": "ESNext",
     "lib": ["ESNext"],
     "noEmit": true,
-    "types": ["bun"],
+    "types": ["bun", "node"],
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true,
     "allowImportingTsExtensions": true,

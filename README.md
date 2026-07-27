@@ -1,7 +1,8 @@
-# CodexBar.ts (TypeScript / Bun port)
+# CodexBar.ts (TypeScript port)
 
-A cross-platform port of the **CodexBar CLI** from Swift to TypeScript, running on the
-[Bun](https://bun.sh) runtime. It mirrors the original CLI's command/flag surface, its text and
+A cross-platform port of the **CodexBar CLI** from Swift to TypeScript. It ships as a plain
+Node package — installed and run with npm/node — and is bundled at build time with
+[Bun](https://bun.sh). It mirrors the original CLI's command/flag surface, its text and
 JSON output shapes, and the core usage / pace / cost logic. macOS-only mechanisms are replaced by
 cross-platform equivalents: secrets live in the OS keychain (via
 [keytar](https://www.npmjs.com/package/keytar) — Windows Credential Manager, macOS Keychain, Linux
@@ -13,7 +14,8 @@ lives under [`src/`](./src).
 
 ## Requirements
 
-- Bun ≥ 1.1 (developed against 1.3.x)
+- Node ≥ 20.11 (developed against 22.x) — to *run* the CLI
+- Bun ≥ 1.1 (developed against 1.3.x) — only to *build* the bundle and run the tests
 - A system keychain for secret storage. macOS Keychain and Windows Credential Manager work out of
   the box; on Linux install libsecret and a Secret Service provider (e.g. `libsecret-1-0` +
   `gnome-keyring`). To bypass the keychain and use a file instead, set
@@ -22,17 +24,27 @@ lives under [`src/`](./src).
 ## Install
 
 ```sh
-bun install
-bun link            # exposes the `codexbar` command globally (optional)
+npm install -g codexbar     # exposes the `codexbar` command globally
 ```
 
-The only runtime dependency is [`keytar`](https://www.npmjs.com/package/keytar) (native
-system-keychain access); `typescript` + `@types/bun` are dev deps.
+The only runtime dependency is [`keytar`](https://www.npmjs.com/package/keytar), a native Node-API
+addon for system-keychain access. It ships prebuilt binaries, but npm must be allowed to run its
+install script — on npm ≥ 11 approve it with `npm approve-scripts keytar` if prompted, otherwise
+keychain access fails with a clear error and you can fall back to `CODEXBAR_SECRETS_FILE`.
+
+To install from a checkout instead:
+
+```sh
+npm install         # dependencies
+bun run build       # bundle src/ -> dist/index.js
+npm install -g .    # or: node dist/index.js <command>
+```
 
 ## Usage
 
 ```sh
-bun run src/cli.ts <command> [flags]     # or `codexbar <command>` after `bun link`
+codexbar <command> [flags]               # after a global install
+node dist/index.js <command> [flags]     # from a checkout
 ```
 
 Commands (mirrors `CodexBar/docs/cli.md`):
@@ -58,12 +70,12 @@ Exit codes: `0` success · `1` unexpected · `2` provider missing · `3` parse/f
 ### Examples
 
 ```sh
-bun run src/cli.ts --version
-bun run src/cli.ts usage --provider claude --source oauth --format json --pretty
-bun run src/cli.ts cost --days 30 --format json --pretty
-bun run src/cli.ts cards --brief
-bun run src/cli.ts serve --port 8080          # GET http://127.0.0.1:8080/health
-bun run src/cli.ts diagnose
+codexbar --version
+codexbar usage --provider claude --source oauth --format json --pretty
+codexbar cost --days 30 --format json --pretty
+codexbar cards --brief
+codexbar serve --port 8080          # GET http://127.0.0.1:8080/health
+codexbar diagnose
 ```
 
 ## Providers
@@ -93,9 +105,13 @@ selected by `CODEXBAR_SECRETS_FILE`; browser-cookie import is a stub that still 
 
 ## Development
 
+Bun is the dev toolchain (bundler + test runner); the shipped artifact targets Node only.
+
 ```sh
 bun run typecheck     # tsc --noEmit (strict)
 bun test              # bun's built-in test runner
+bun run build         # bundle to dist/index.js (--target=node, keytar left external)
+bun run src/cli.ts <command>   # run from source without building
 ```
 
 ## Security notes

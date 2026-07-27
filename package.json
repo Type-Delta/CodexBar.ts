@@ -1,21 +1,26 @@
 {
   "name": "codexbar",
   "version": "0.1.0",
-  "description": "CodexBar CLI — cross-platform usage/pace/cost CLI on Bun (Swift port).",
+  "description": "CodexBar CLI — cross-platform usage/pace/cost CLI for Node (Swift port).",
   "type": "module",
   "bin": {
     "codexbar": "./dist/index.js"
   },
   "files": ["dist"],
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "scripts": {
-    "build": "bun build src/cli.ts --target=bun --outfile dist/index.js --external keytar",
+    "build": "bun build src/cli.ts --target=node --format=esm --outfile dist/index.js --external keytar",
     "prepack": "bun run build",
+    "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
   "devDependencies": {
-    "typescript": "^5.7.0",
-    "@types/bun": "^1.2.0"
+    "@types/bun": "^1.2.0",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
   },
   "dependencies": {
     "keytar": "7.9.0"

@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 // CLI entry point — argv normalization, `-h`/`-V` fast paths, dispatch over the command registry,
 // and exit-code mapping. Port of `CLIEntry.swift`. Owned by Slice B.
 //
